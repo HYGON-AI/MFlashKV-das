@@ -1,0 +1,41 @@
+/build/
+/target/*.o
+/target/*.ko
+/target/*.mod
+/target/*.mod.c
+/target/.*.cmd
+/target/Module.symvers
+/target/modules.order
+/target/target_ctl
+/target/target_hbm
+/runs/
+.DS_Store
+
+# 根目录的测试和验证文件夹
+/test/
+/verify/
+
+# 构建输出
+/build/
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.exe
+
+# 编辑器和缓存
+/.vs/
+/.idea/
+/.vscode/
+__pycache__/
+*.pyc
+
+# 运行时连接信息和测试数据
+target.bin
+peer.bin
+block.bin
+wrote.bin
+
+# 日志
+*.log

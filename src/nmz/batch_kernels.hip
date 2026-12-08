@@ -1,0 +1,112 @@
+#include <hip/hip_runtime.h>
+#include "mflashkv/nmz.hpp"
+#include "batch.cuh"
+#include <cstdio>
+
+namespace mflashkv::nmz {
+namespace {
+__global__ void issue(const IoBatch* batches, Operation op) {
+    const auto b = batches[blockIdx.x];
+    const auto lanes = detail::group();
+    auto* q = static_cast<DeviceLink*>(b.link);
+    const uint32_t count = *b.requests.count;
+    const uint32_t wave = nvme::wave_size(count, q->remote.nvme.depth);
+    if (!lanes.rank)
+        q->state.submit.count = 0;
+    uint32_t issued = 0;
+    if (wave && count <= b.requests.capacity &&
+        detail::submit_wave(q, lanes, op, b.requests.items, wave, b.results))
+        issued = wave;
+    const auto code = q->state.fault ? IoCode::TransportError : IoCode::NotCompleted;
+    for (size_t i = size_t(issued) + lanes.rank; i < min(count, b.requests.capacity); i += lanes.size)
+        b.results[i] = {code, 0, 0, 0};
+}
+
+template <bool Pipelined> __global__ void finish(const IoBatch* batches) {
+    __shared__ uint32_t seen[(kQueueDepth + 31) / 32];
+    const auto b = batches[blockIdx.x];
+    const auto lanes = detail::group();
+    auto* q = static_cast<DeviceLink*>(b.link);
+    SubmitState wave = q->state.submit;
+    if (!wave.count)
+        return;
+    const uint32_t total = *b.requests.count;
+    uint32_t first = 0;
+    for (;;) {
+        auto* results = b.results + first;
+        const auto status =
+            detail::finish_wave<Pipelined>(q, lanes, wave, b.requests.items + first, results, seen);
+        if (status == detail::WaveResult::TransportError) {
+            if (!lanes.rank) {
+                q->state.fault = 1;
+                ++q->statistics.failures;
+            }
+            for (uint32_t i = lanes.rank; i < wave.count; i += lanes.size)
+                if (results[i].code == IoCode::Pending)
+                    results[i] = {IoCode::TransportError, 0, 0, 0};
+        }
+        first += wave.count;
+        if (status != detail::WaveResult::Success || first == total)
+            break;
+        const uint32_t next = nvme::wave_size(total - first, q->remote.nvme.depth);
+        if (!detail::submit_wave(q, lanes, wave.op, b.requests.items + first, next, b.results + first))
+            break;
+        wave = q->state.submit;
+    }
+    if (!lanes.rank)
+        q->state.submit.count = 0;
+}
+
+int launch_status(hipError_t e) {
+    if (e == hipSuccess)
+        return 0;
+    if (e == hipErrorStreamCaptureInvalidated || e == hipErrorStreamCaptureUnsupported)
+        return -ECANCELED;
+    return -EIO;
+}
+} // namespace
+
+namespace detail {
+// s_memrealtime counts at the device's wall-clock rate, which HIP reports in kHz.
+// Reading that attribute beats timing a spin loop: it is exact, and it costs no
+// warm-up launch. The host converts its timeout once, so the device never divides.
+int clock_ticks_per_ns(int gpu, double* ticks_per_ns) {
+    if (!ticks_per_ns)
+        return -EINVAL;
+    int khz = 0;
+    if (hipDeviceGetAttribute(&khz, hipDeviceAttributeWallClockRate, gpu) != hipSuccess || khz <= 0) {
+        std::fprintf(stderr, "mflashkv: hipDeviceAttributeWallClockRate unavailable (%d kHz)\n", khz);
+        return -ENOTSUP;
+    }
+    *ticks_per_ns = double(khz) / 1.0e6;
+    return 0;
+}
+} // namespace detail
+
+int submit_batches(const IoBatch* batches, uint32_t n, hipStream_t stream, Operation op) {
+    if (!n)
+        return 0;
+    if (!batches || (op != Operation::Read && op != Operation::Write))
+        return -EINVAL;
+    issue<<<n, 64, 0, stream>>>(batches, op);
+    return launch_status(hipGetLastError());
+}
+
+int finish_batches(const IoBatch* batches, uint32_t n, hipStream_t stream, ReadPolicy policy) {
+    if (!n)
+        return 0;
+    if (!batches)
+        return -EINVAL;
+    switch (policy) {
+    case ReadPolicy::Fused:
+        finish<false><<<n, 64, 0, stream>>>(batches);
+        break;
+    case ReadPolicy::Pipelined:
+        finish<true><<<n, 64, 0, stream>>>(batches);
+        break;
+    default:
+        return -EINVAL;
+    }
+    return launch_status(hipGetLastError());
+}
+} // namespace mflashkv::nmz
