@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-007EC6.svg)](LICENSE)
 [![Paper: PDF](https://img.shields.io/badge/Paper-PDF-B45309.svg)](docs/MFlashKV-MiniMax.pdf)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg?logo=cplusplus&logoColor=white)](Makefile)
-[![DCU: gfx938](https://img.shields.io/badge/DCU-gfx938-1F6FEB.svg)](#build)
+[![HCU: gfx938](https://img.shields.io/badge/HCU-gfx938-1F6FEB.svg)](#build)
 [![RoCEv2: mlx5](https://img.shields.io/badge/RoCEv2-mlx5-EE4C2C.svg)](#build)
 [![NVMe: 4 KiB](https://img.shields.io/badge/NVMe-4_KiB-6F42C1.svg)](API_IOLINK.md)
 
@@ -11,13 +11,26 @@
 
 MFlashKV lets accelerator kernels read and write 4 KiB blocks on an NVMe SSD. Each IoLink owns one NVMe I/O queue pair. Applications group requests by link and enqueue two stages on a native stream. The accelerator issues the first wave during submit and drains the batch during finish. The Linux target owns the controller and exports its queues, data slots and doorbells.
 
-This tree carries the **NMZ / gfx938** initiator. A DCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself: no DOCA, no CPU on the data path.
+This tree carries the **NMZ / gfx938** initiator. An HCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself: no DOCA, no CPU on the data path.
 
 | Initiator | Data path | Public headers |
 |---|---|---|
-| [Hygon DCU, gfx938](#nmz) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [NMZ API](include/mflashkv/nmz.hpp) |
+| [Hygon HCU, gfx938](#nmz) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [NMZ API](include/mflashkv/nmz.hpp) |
 
 The application owns payload memory and chooses the link for each request. The backend accepts the descriptor array from `mflashkv`, a device-side request count and the per-request status layout. `mflashkv::nmz` supplies connection setup and kernel launch on a HIP stream. [API and ownership](API_IOLINK.md) · [Transport design](DESIGN.md)
+
+## Upstream Attribution
+
+| Field | Value |
+|---|---|
+| Upstream repository | https://github.com/MiniMax-AI/MFlashKV.git |
+| Upstream branch | `main` |
+| Upstream commit | `d9abc9d4d152347b2ddcc4bfca6352596f69c326` |
+| Upstream license | [MIT](LICENSE) |
+
+Modified by Hygon Information Technology Co., Ltd.
+
+[Hygon contribution and upstream attribution details](NOTICE)
 
 ## SSD access while the target module is active
 
@@ -33,7 +46,7 @@ Run `make` to list the available targets. The initiator target builds the static
 
 | Component | Requirements | Command |
 |---|---|---|
-| NMZ initiator | Linux x86-64, Hygon DCU reporting `gfx938`, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory so device memory can be registered as an RDMA MR, DTK 25.10 or newer with `hipcc`, C++17, libibverbs and libmlx5 development files | `make nmz DEPTH=256` |
+| NMZ initiator | Linux x86-64, Hygon HCU reporting `gfx938`, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory so device memory can be registered as an RDMA MR, DTK 25.10 or newer with `hipcc`, C++17, libibverbs and libmlx5 development files | `make nmz DEPTH=256` |
 | SSD target | Kernel build tree matching the running kernel, OFED for verbs | `make target TRANSPORT=verbs` |
 | HBM target | Verbs target requirements plus the CUDA Toolkit on the SSD host | `make target-hbm` |
 
@@ -80,7 +93,7 @@ The [read](examples/nmz/read.cc) and [write](examples/nmz/write.cc) examples eac
    target/target_ctl connect 0 1 "$RUN_DIRECTORY/peer.bin"
    ```
 
-Pair the DCU with the NIC port on the same PCIe switch or at least the same root complex. On the verified machine DCU 0 pairs with `mlx5_0` (`12.12.12.27`, 200 Gb/s, RoCEv2 GID index 3, IOMMU off).
+Pair the HCU with the NIC port on the same PCIe switch or at least the same root complex. On the verified machine HCU 0 pairs with `mlx5_0` (`12.12.12.27`, 200 Gb/s, RoCEv2 GID index 3, IOMMU off).
 
 ### Restore the SSD
 

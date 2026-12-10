@@ -31,16 +31,16 @@ $(BUILD):
 # host.cc is plain host C++: compile it with g++ so a HIP-only header cannot
 # hide a host-side mistake, and so the file stays reviewable as ordinary code.
 $(BUILD)/%.o: %.cc Makefile | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+	@$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.o: %.hip Makefile | $(BUILD)
-	$(HIPCC) $(CPPFLAGS) $(HIPFLAGS) -MMD -MP -c $< -o $@
+	@$(HIPCC) $(CPPFLAGS) $(HIPFLAGS) -MMD -MP -c $< -o $@
 $(BUILD)/%.o: $(ROOT)/examples/nmz/%.cc Makefile | $(BUILD)
-	$(HIPCC) $(CPPFLAGS) $(HIPFLAGS) -MMD -MP -c $< -o $@
+	@$(HIPCC) $(CPPFLAGS) $(HIPFLAGS) -MMD -MP -c $< -o $@
 $(BUILD)/libmflashkv_nmz.a: $(OBJECTS)
 	$(RM) $@
 	$(AR) rcs $@ $^
 
 $(EXAMPLES): $(BUILD)/%: $(BUILD)/%.o $(BUILD)/libmflashkv_nmz.a
-	$(HIPCC) $(HIPFLAGS) $(LDFLAGS) $^ $(HOST_LIBS) $(LDLIBS) -o $@
+	@$(HIPCC) $(HIPFLAGS) $(LDFLAGS) $^ $(HOST_LIBS) $(LDLIBS) -o $@
 
 -include $(wildcard $(BUILD)/*.d)

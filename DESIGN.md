@@ -13,11 +13,11 @@ Wave scheduling stays on the accelerator. Updating the requests and counts in de
 
 ## Backend
 
-This tree carries one initiator: `mflashkv::nmz` for the Hygon DCU on gfx938. It uses the same batch descriptors in `mflashkv` as the upstream backends and runs submit and finish on a `hipStream_t`.
+This tree carries one initiator: `mflashkv::nmz` for the Hygon HCU on gfx938. It uses the same batch descriptors in `mflashkv` as the upstream backends and runs submit and finish on a `hipStream_t`.
 
 | Backend | Transport | Host API |
 |---|---|---|
-| Hygon DCU gfx938 | RoCEv2 RC queue pair driven from device memory, to a verbs target on the SSD host | [mflashkv::nmz](include/mflashkv/nmz.hpp) |
+| Hygon HCU gfx938 | RoCEv2 RC queue pair driven from device memory, to a verbs target on the SSD host | [mflashkv::nmz](include/mflashkv/nmz.hpp) |
 
 Talking to the target requires no change on either side, so the modules and the ABI in [target_uapi.h](include/mflashkv/target_uapi.h) are the upstream ones. Only the initiator is new.
 
@@ -39,7 +39,7 @@ The parts that differ from a CUDA target:
 
 ### Ordering between the device store and the NIC doorbell
 
-A store by the DCU is not automatically visible to the NIC as a remote read of that memory. The design does not trust local visibility; it uses remote memory ordering. The publication sequence for one wave is:
+A store by the HCU is not automatically visible to the NIC as a remote read of that memory. The design does not trust local visibility; it uses remote memory ordering. The publication sequence for one wave is:
 
 ```
 RDMA Write  local NVMe SQ staging  ->  target sq MR      (no completion requested)
