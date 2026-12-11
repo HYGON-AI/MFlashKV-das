@@ -1,5 +1,11 @@
 #pragma once
-#include "link.cuh"
+#if defined(__gfx946__)
+#include "../shaobo/ready_scan.cuh"
+#elif defined(__gfx938__) || !__HIP_DEVICE_COMPILE__
+#include "../nmz/ready_scan.cuh"
+#else
+#error "Unsupported MFlashKV device target"
+#endif
 
 namespace mflashkv::nmz::detail {
 // Each group of at most kReadSge pages uses a control segment, a remote address
@@ -139,22 +145,6 @@ __device__ inline bool consume_cq(DeviceLink* q, const Lanes& L, const SubmitSta
     }
     sync(L);
     return true;
-}
-
-__device__ inline bool ready(const uint32_t* seen, const IoStatus* results, uint32_t i) {
-    return (seen[i / 32] & (1u << (i % 32))) && results[i].code == IoCode::Pending;
-}
-
-// All lanes need the same run boundary before cooperatively building one WQE.
-__device__ inline uint32_t find_ready_state(const Lanes& L, const uint32_t* seen, const IoStatus* results,
-                                            uint32_t begin, uint32_t end, bool wanted) {
-    for (; begin < end; begin += L.size) {
-        const uint32_t i = begin + L.rank;
-        const uint64_t hits = __ballot(i < end && ready(seen, results, i) == wanted);
-        if (hits)
-            return begin + uint32_t(__ffsll(static_cast<unsigned long long>(hits)) - 1);
-    }
-    return end;
 }
 
 // CQ-first completion. Group contiguous ready remote slots, bounding each

@@ -1,5 +1,5 @@
 #pragma once
-#include "mflashkv/nmz.hpp"
+#include "mflashkv/hcu.hpp"
 #include <hip/hip_runtime.h>
 #include <charconv>
 #include <chrono>
@@ -11,7 +11,7 @@
 
 namespace example {
 using namespace mflashkv;
-namespace io = mflashkv::nmz;
+namespace io = mflashkv::hcu;
 
 inline void check(int rc, const char* call) {
     if (rc)

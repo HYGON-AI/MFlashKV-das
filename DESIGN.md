@@ -13,11 +13,11 @@ Wave scheduling stays on the accelerator. Updating the requests and counts in de
 
 ## Backend
 
-The `mflashkv::nmz` initiator targets the Hygon gfx938 and gfx946 HCUs. It uses the same batch descriptors in `mflashkv` as the upstream backends and runs submit and finish on a `hipStream_t`.
+NMZ (gfx938) and Shaobo (gfx946) share the HCU host ABI and batch descriptors. The shared library can embed either or both HIP device images. HIP selects the matching image when launching on a device.
 
 | Backend | Transport | Host API |
 |---|---|---|
-| Hygon HCU gfx938 and gfx946 | RoCEv2 RC queue pair driven from device memory, to a verbs target on the SSD host | [mflashkv::nmz](include/mflashkv/nmz.hpp) |
+| NMZ and Shaobo | RoCEv2 RC queue pair driven from device memory, to a verbs target on the SSD host | [mflashkv::hcu](include/mflashkv/hcu.hpp) |
 
 Talking to the target requires no change on either side, so the modules and the ABI in [target_uapi.h](include/mflashkv/target_uapi.h) are the upstream ones. Only the initiator is new.
 
@@ -29,7 +29,7 @@ One CTA per batch, one 64-lane wavefront per CTA. The wavefront leader owns the 
 
 The parts that differ from a CUDA target:
 
-| Concern | NMZ implementation |
+| Concern | Shared HCU implementation |
 |---|---|
 | Wave width | 32 → 64. Every ballot mask is 64-bit, the resume-prefix scan uses `__ffsll`, and each kernel launches with 64 lanes. |
 | Doorbell | An aligned 64-bit store into the UAR page mapped with `hipHostRegisterIoMemory`. A `__threadfence_system()` before it makes the WQE stores visible system-wide. |

@@ -1,12 +1,12 @@
 # IoLink and IoBatch API
 
-Use `mflashkv` for the shared descriptors and `mflashkv::nmz` for the host API. Each request transfers one 4 KiB block. Host calls that return `int` report zero on success or a negative errno on failure.
+Use `mflashkv` for the shared descriptors and `mflashkv::hcu` for the host API on NMZ (gfx938) and Shaobo (gfx946). The original `mflashkv::nmz` namespace and symbols are available through the same library. Each request transfers one 4 KiB block. Host calls that return `int` report zero on success or a negative errno on failure.
 
-| | NMZ / gfx938 and gfx946 |
+| | HCU initiator |
 |---|---|
-| Public header | [nmz.hpp](include/mflashkv/nmz.hpp) |
+| Public header | [hcu.hpp](include/mflashkv/hcu.hpp) |
 | Device link layout | [nmz_link.hpp](include/mflashkv/nmz_link.hpp) |
-| Link and stream | `mflashkv::nmz::IoLink` and `hipStream_t` |
+| Link and stream | `mflashkv::hcu::IoLink` and `hipStream_t` |
 | Read and write examples | [Read](examples/nmz/read.cc), [write](examples/nmz/write.cc), [setup](examples/nmz/common.hpp) |
 
 ## Requests, counts and graph replay
@@ -35,7 +35,7 @@ mflashkv::IoBatch batch{link.device, {d_items, d_count, capacity}, d_results};
 
 `results[i]` describes `items[i]` on the same link. With a valid count, entries left unsubmitted after an earlier wave fails retain `NotCompleted`. If count exceeds capacity, submit rejects the link's batch and writes results only within capacity. A link failure preserves results from earlier completed waves and from other links. Consume read data only for requests marked `Success`.
 
-## NMZ
+## HCU host API
 
 ### Connection and memory
 
@@ -74,4 +74,4 @@ A host launch returning 0 means the kernel was enqueued. Check HIP synchronizati
 
 After outstanding work completes and the associated graphs have been retired, the caller can release descriptors and metadata, deregister payload memory with `unregister_buffer`, free its allocations, then close the links and context. An absolute address gives the library no way to track future graph references. Partial initialization can leave cleanup records, so use the corresponding close function even after a setup failure. `close_context` isolates queue pairs and synchronizes the HCU before releasing resources. If deregistration or close fails, retain the affected memory and retry. A return value of `-EOWNERDEAD` requires exiting and restarting the process. A successful `close_context` invalidates all of its link and buffer handles. Release the remote SSD separately with the target's STOP operation.
 
-`nsys`-style tracing is not wired up; `LinkStatistics` in device memory and the `stderr` diagnostics in `create_context` and `map_gpu` are what the port provides for now. [NMZ example](README.md#nmz)
+`LinkStatistics` in device memory and the `stderr` diagnostics in `create_context` and `map_gpu` provide runtime observability. [HCU examples](README.md#hcu-examples)

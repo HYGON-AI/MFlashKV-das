@@ -11,13 +11,13 @@
 
 MFlashKV lets accelerator kernels read and write 4 KiB blocks on an NVMe SSD. Each IoLink owns one NVMe I/O queue pair. Applications group requests by link and enqueue two stages on a native stream. The accelerator issues the first wave during submit and drains the batch during finish. The Linux target owns the controller and exports its queues, data slots and doorbells.
 
-This tree carries the **NMZ initiator for gfx938 and gfx946**. An HCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself.
+The HCU initiator supports **NMZ (gfx938)** and **Shaobo (gfx946)**. An HCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself.
 
 | Initiator | Data path | Public headers |
 |---|---|---|
-| [Hygon HCU, wave64](#nmz) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [NMZ API](include/mflashkv/nmz.hpp) |
+| [Hygon HCU, wave64](#hcu-examples) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [HCU API](include/mflashkv/hcu.hpp) |
 
-The application owns payload memory and chooses the link for each request. The backend accepts the descriptor array from `mflashkv`, a device-side request count and the per-request status layout. `mflashkv::nmz` supplies connection setup and kernel launch on a HIP stream. [API and ownership](API_IOLINK.md) · [Transport design](DESIGN.md)
+The application owns payload memory and chooses the link for each request. The backend accepts the descriptor array from `mflashkv`, a device-side request count and the per-request status layout. `mflashkv::hcu` supplies connection setup and kernel launch on a HIP stream. [API and ownership](API_IOLINK.md) · [Transport design](DESIGN.md)
 
 ## Upstream Attribution
 
@@ -42,15 +42,23 @@ The `mflashkv_target.ko` kernel module runs on the SSD host. It takes exclusive 
 
 ## Build
 
-Run `make` to list the available targets. The initiator target builds the static library and both block I/O examples with `hipcc`; the SSD target is unchanged and builds with the kernel tree.
+Run one command for the desired Linux shared library. The default queue depth limit is 2048.
+
+| Device support | Command | Output |
+|---|---|---|
+| NMZ and Shaobo | `make -j lib` | `build/hcu/gfx938+gfx946/d2048/libmflashkv.so` |
+| NMZ only | `make -j lib ARCHS=gfx938` | `build/hcu/gfx938/d2048/libmflashkv.so` |
+| Shaobo only | `make -j lib ARCHS=gfx946` | `build/hcu/gfx946/d2048/libmflashkv.so` |
+
+`make lib ARCHS="gfx938 gfx946"` explicitly selects both architectures. HIP loads the embedded code object for the active device. C++ callers include `<mflashkv/hcu.hpp>`, add the selected output directory to the linker and runtime library paths, and link with `-lmflashkv`. The original `<mflashkv/nmz.hpp>` header and `mflashkv::nmz` symbols remain available.
 
 | Component | Requirements | Command |
 |---|---|---|
-| NMZ initiator | Linux x86-64, gfx938 or gfx946 wave64 HCU, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory for HCU memory registration, DTK with `hipcc` support for the selected ISA (gfx938 requires DTK 25.10 or newer), C++17, libibverbs and libmlx5 development files | `make nmz ARCH=gfx946 DEPTH=256` or `make nmz ARCH=gfx938 DEPTH=256` |
+| HCU initiator | Linux x86-64, gfx938 or gfx946 wave64 HCU, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory for HCU memory registration, DTK with `hipcc` support for the selected ISAs (gfx938 requires DTK 25.10 or newer), C++17, libibverbs and libmlx5 development files | `make lib` |
 | SSD target | Kernel build tree matching the running kernel, OFED for verbs | `make target TRANSPORT=verbs` |
 | HBM target | Verbs target requirements plus the CUDA Toolkit on the SSD host | `make target-hbm` |
 
-`ARCH` defaults to `gfx938`. Each build targets one ISA. The host checks the device's base ISA and wave size when opening the context. `DEPTH` selects the maximum queue depth (256, 512, 1024 or 2048, default 2048) and becomes `MFLASHKV_IO_DEPTH`; build callers with the same value. Output lands in `build/nmz/$ARCH/d$DEPTH/`.
+`DEPTH` selects the maximum queue depth (256, 512, 1024 or 2048) and becomes `MFLASHKV_IO_DEPTH`. Build callers with the same value. For the original static library and examples, use `make nmz`. That target defaults to gfx938 and accepts `ARCH=gfx946` for Shaobo.
 
 The gfx946 port has been exercised on hardware with device-memory fixtures for the queue rings and completions. Peer-memory registration, UAR doorbells and end-to-end SSD transfers still require validation on a gfx946 host with a compatible mlx5 port and a connected target.
 
@@ -60,7 +68,7 @@ The gfx946 port has been exercised on hardware with device-memory fixtures for t
 
 Run commands from the repository root. Each example uses controller index 0, queue ID 1, and a zero-based 4 KiB block number in namespace 1. Before loading the target, confirm that `getconf PAGESIZE` reports 4096 on the SSD host, verify `SSD_BDF` and `SSD_SERIAL`, then unbind the offline controller from its native driver and prevent automatic rebinding. Run `target_ctl` with `CAP_SYS_RAWIO` and access to `/dev/mflashkv_target`. Use a fresh, private directory for endpoint files, which contain access keys. [Target configuration](target/README.md)
 
-### NMZ
+### HCU examples
 
 The [read](examples/nmz/read.cc) and [write](examples/nmz/write.cc) examples each capture a HIP Graph against a remote verbs target. Both commands take `RUN_DIRECTORY GPU HCA GID_INDEX BLOCK_ID`; [common.hpp](examples/nmz/common.hpp) holds the shared setup.
 
@@ -104,7 +112,7 @@ After the initiator exits, run `target/target_ctl stop 0` on the SSD host. Once 
 
 ## Scope
 
-The HCU initiator lives in [src/nmz](src/nmz) and implements wave64 queue operations, the mlx5 UAR doorbell encoding and system-wide memory ordering. Its NVMe wire formats and target ABI are shared with upstream. See [ABI](#abi).
+The host runtime, HIP launchers and mlx5 queue protocol live in [src/hcu](src/hcu). The Pipelined read path uses the original sequential ready-page scan on [NMZ](src/nmz/ready_scan.cuh) and a wave64 ballot scan on [Shaobo](src/shaobo/ready_scan.cuh). Each device pass compiles its own implementation. The NVMe wire formats and target ABI are shared with upstream. See [ABI](#abi).
 
 ## ABI
 

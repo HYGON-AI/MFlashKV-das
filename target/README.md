@@ -2,7 +2,7 @@
 
 The `mflashkv_target.ko` module manages the NVMe controller directly and needs exclusive access to an offline device. Before takeover, run `getconf PAGESIZE` on the SSD host and confirm it reports 4096. Verify the PCI bus, device and function (BDF), serial number and all namespaces on the controller. Check for active mounts, swap and other users, and record the native driver binding. Unbinding the native driver removes filesystem access through this controller. For the effects of takeover, writes and driver restoration, see [SSD access while the target module is active](../README.md#ssd-access-while-the-target-module-is-active).
 
-The root README walks through target setup, endpoint exchange, block I/O and shutdown for the [NMZ initiator](../README.md#nmz), which uses the verbs transport. This tree carries no Ascend or CUDA initiator, so the URMA transport below is target-side capability only.
+The root README walks through target setup, endpoint exchange, block I/O and shutdown for the [NMZ and Shaobo initiators](../README.md#hcu-examples), which use the verbs transport. This tree carries no Ascend or CUDA initiator, so the URMA transport below is target-side capability only.
 
 ## Shared controller parameters
 

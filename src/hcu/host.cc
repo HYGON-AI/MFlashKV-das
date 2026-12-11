@@ -454,9 +454,12 @@ int create_context(const ContextOptions& options, IoContext** out) {
         detail::checked(c, hipGetDeviceProperties(&props, options.gpu));
         // HIP may append target features (e.g. ":xnack-") to the processor name.
         const std::string_view arch(props.gcnArchName);
-        if (arch.substr(0, arch.find(':')) != MFLASHKV_GPU_ISA || props.warpSize != 64) {
-            std::fprintf(stderr, "mflashkv: built for %s wave64, device reports %s wave%d\n",
-                         MFLASHKV_GPU_ISA, props.gcnArchName, props.warpSize);
+        constexpr std::string_view supported[] = {MFLASHKV_GPU_ISAS};
+        const auto isa = arch.substr(0, arch.find(':'));
+        if (std::find(std::begin(supported), std::end(supported), isa) == std::end(supported) ||
+            props.warpSize != 64) {
+            std::fprintf(stderr, "mflashkv: unsupported device %s wave%d for this build\n",
+                         props.gcnArchName, props.warpSize);
             throw -ENOTSUP;
         }
         detail::require(props.canMapHostMemory != 0, ENOTSUP);
