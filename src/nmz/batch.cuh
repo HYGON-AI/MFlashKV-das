@@ -145,15 +145,25 @@ __device__ inline bool ready(const uint32_t* seen, const IoStatus* results, uint
     return (seen[i / 32] & (1u << (i % 32))) && results[i].code == IoCode::Pending;
 }
 
+// All lanes need the same run boundary before cooperatively building one WQE.
+__device__ inline uint32_t find_ready_state(const Lanes& L, const uint32_t* seen, const IoStatus* results,
+                                            uint32_t begin, uint32_t end, bool wanted) {
+    for (; begin < end; begin += L.size) {
+        const uint32_t i = begin + L.rank;
+        const uint64_t hits = __ballot(i < end && ready(seen, results, i) == wanted);
+        if (hits)
+            return begin + uint32_t(__ffsll(static_cast<unsigned long long>(hits)) - 1);
+    }
+    return end;
+}
+
 // CQ-first completion. Group contiguous ready remote slots, bounding each
 // submission by the available WQEBBs; each local address/key is independent.
 __device__ inline bool fetch_ready(DeviceLink* q, const Lanes& L, const SubmitState& wave,
                                    const IoRequest* req, IoStatus* results, const uint32_t* seen) {
     const auto& nic = q->remote.connection->nic;
     const uint32_t room = min(uint32_t(nic.sq_wqe_num), nic.cq_sq.cqe_num);
-    uint32_t i = 0;
-    while (i < wave.count && !ready(seen, results, i))
-        ++i;
+    uint32_t i = find_ready_state(L, seen, results, 0, wave.count, true);
     while (i < wave.count) {
         const uint32_t begin = i, budget = room - q->state.nic.sq_pending_blocks;
         uint32_t used = 0, pages = 0;
@@ -161,11 +171,9 @@ __device__ inline bool fetch_ready(DeviceLink* q, const Lanes& L, const SubmitSt
         do {
             const uint32_t limit = min(kReadSge, (budget - used) * 4 - 2);
             const uint32_t first = i++;
-            while (i < wave.count && i - first < limit && ready(seen, results, i))
-                ++i;
+            i = find_ready_state(L, seen, results, i, min(wave.count, first + limit), false);
             const uint32_t n = i - first;
-            while (i < wave.count && !ready(seen, results, i))
-                ++i;
+            i = find_ready_state(L, seen, results, i, wave.count, true);
             used += prepare_sgl(L, q, pi + used, req, first, n,
                                 i == wave.count || used + scatter_blocks(n) == budget, false);
             pages += n;

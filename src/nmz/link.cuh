@@ -7,7 +7,7 @@
 namespace mflashkv::nmz::detail {
 // Each CTA dedicates one wave to one link; its leader rings and retires NIC work.
 //
-// CUDA's warp is 32 lanes; a gfx938 wavefront is 64. Every mask below is therefore
+// The supported HCU targets use wave64. Every mask below is therefore
 // 64-bit, __ballot returns a 64-bit value, and the resume-prefix scan uses __ffsll.
 struct Lanes {
     uint64_t mask;

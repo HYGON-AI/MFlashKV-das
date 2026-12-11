@@ -2,7 +2,8 @@
 .PHONY: help nmz all examples target target-hbm clean
 
 help:
-	@echo "make nmz                       Build the NMZ (gfx938) library and read/write examples"
+	@echo "make nmz                       Build the NMZ library and read/write examples for gfx938"
+	@echo "make nmz ARCH=gfx946           Build the same initiator for gfx946"
 	@echo "make target TRANSPORT=verbs    Build the SSD target for NMZ (unchanged from CUDA)"
 	@echo "make target-hbm                Build the HBM target and owner"
 

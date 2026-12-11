@@ -2,7 +2,7 @@
 
 Use `mflashkv` for the shared descriptors and `mflashkv::nmz` for the host API. Each request transfers one 4 KiB block. Host calls that return `int` report zero on success or a negative errno on failure.
 
-| | NMZ / gfx938 |
+| | NMZ / gfx938 and gfx946 |
 |---|---|
 | Public header | [nmz.hpp](include/mflashkv/nmz.hpp) |
 | Device link layout | [nmz_link.hpp](include/mflashkv/nmz_link.hpp) |

@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-007EC6.svg)](LICENSE)
 [![Paper: PDF](https://img.shields.io/badge/Paper-PDF-B45309.svg)](docs/MFlashKV-MiniMax.pdf)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg?logo=cplusplus&logoColor=white)](Makefile)
-[![HCU: gfx938](https://img.shields.io/badge/HCU-gfx938-1F6FEB.svg)](#build)
+[![HCU: gfx938 and gfx946](https://img.shields.io/badge/HCU-gfx938%20%7C%20gfx946-1F6FEB.svg)](#build)
 [![RoCEv2: mlx5](https://img.shields.io/badge/RoCEv2-mlx5-EE4C2C.svg)](#build)
 [![NVMe: 4 KiB](https://img.shields.io/badge/NVMe-4_KiB-6F42C1.svg)](API_IOLINK.md)
 
@@ -11,11 +11,11 @@
 
 MFlashKV lets accelerator kernels read and write 4 KiB blocks on an NVMe SSD. Each IoLink owns one NVMe I/O queue pair. Applications group requests by link and enqueue two stages on a native stream. The accelerator issues the first wave during submit and drains the batch during finish. The Linux target owns the controller and exports its queues, data slots and doorbells.
 
-This tree carries the **NMZ / gfx938** initiator. An HCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself: no DOCA, no CPU on the data path.
+This tree carries the **NMZ initiator for gfx938 and gfx946**. An HCU wavefront builds mlx5 WQEs in device memory, rings the NIC doorbell through the mapped UAR page and polls the completion queue itself.
 
 | Initiator | Data path | Public headers |
 |---|---|---|
-| [Hygon HCU, gfx938](#nmz) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [NMZ API](include/mflashkv/nmz.hpp) |
+| [Hygon HCU, wave64](#nmz) | A 64-lane wavefront drives a RoCEv2 RC queue pair with hand-written mlx5 verbs and blueflame doorbells. | [Batch descriptors](include/mflashkv/batch.hpp), [NMZ API](include/mflashkv/nmz.hpp) |
 
 The application owns payload memory and chooses the link for each request. The backend accepts the descriptor array from `mflashkv`, a device-side request count and the per-request status layout. `mflashkv::nmz` supplies connection setup and kernel launch on a HIP stream. [API and ownership](API_IOLINK.md) · [Transport design](DESIGN.md)
 
@@ -46,11 +46,13 @@ Run `make` to list the available targets. The initiator target builds the static
 
 | Component | Requirements | Command |
 |---|---|---|
-| NMZ initiator | Linux x86-64, Hygon HCU reporting `gfx938`, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory so device memory can be registered as an RDMA MR, DTK 25.10 or newer with `hipcc`, C++17, libibverbs and libmlx5 development files | `make nmz DEPTH=256` |
+| NMZ initiator | Linux x86-64, gfx938 or gfx946 wave64 HCU, RoCEv2 NIC on `mlx5_ib` with `max_sge` >= 30, PCIe peer memory for HCU memory registration, DTK with `hipcc` support for the selected ISA (gfx938 requires DTK 25.10 or newer), C++17, libibverbs and libmlx5 development files | `make nmz ARCH=gfx946 DEPTH=256` or `make nmz ARCH=gfx938 DEPTH=256` |
 | SSD target | Kernel build tree matching the running kernel, OFED for verbs | `make target TRANSPORT=verbs` |
 | HBM target | Verbs target requirements plus the CUDA Toolkit on the SSD host | `make target-hbm` |
 
-`ARCH` defaults to `gfx938`. Only that architecture is compiled: `hipcc` otherwise emits gfx906/gfx926/gfx928 fat binaries, which obscure errors and are not the target ISA. `DEPTH` selects the maximum queue depth (256, 512, 1024 or 2048, default 2048) and becomes `MFLASHKV_IO_DEPTH`; build callers with the same value. Output lands in `build/nmz/$ARCH/d$DEPTH/`.
+`ARCH` defaults to `gfx938`. Each build targets one ISA. The host checks the device's base ISA and wave size when opening the context. `DEPTH` selects the maximum queue depth (256, 512, 1024 or 2048, default 2048) and becomes `MFLASHKV_IO_DEPTH`; build callers with the same value. Output lands in `build/nmz/$ARCH/d$DEPTH/`.
+
+The gfx946 port has been exercised on hardware with device-memory fixtures for the queue rings and completions. Peer-memory registration, UAR doorbells and end-to-end SSD transfers still require validation on a gfx946 host with a compatible mlx5 port and a connected target.
 
 `host.cc` is compiled by the host C++ compiler rather than `hipcc`, so a HIP-only header cannot hide a host-side mistake.
 
@@ -62,10 +64,11 @@ Run commands from the repository root. Each example uses controller index 0, que
 
 The [read](examples/nmz/read.cc) and [write](examples/nmz/write.cc) examples each capture a HIP Graph against a remote verbs target. Both commands take `RUN_DIRECTORY GPU HCA GID_INDEX BLOCK_ID`; [common.hpp](examples/nmz/common.hpp) holds the shared setup.
 
-1. On the initiator, build the examples. `libmflashkv_nmz.a`, `read` and `write` appear in `build/nmz/gfx938/d256/`.
+1. On the initiator, select the HCU architecture and build the examples. `libmflashkv_nmz.a`, `read` and `write` appear in `build/nmz/$ARCH/d256/`.
 
    ```sh
-   make -j nmz DEPTH=256
+   ARCH=gfx946  # use gfx938 on a gfx938 host
+   make -j nmz ARCH="$ARCH" DEPTH=256
    ```
 
 2. On the SSD host, load the DRAM-backed target with its local HCA and RoCEv2 GID index and export the endpoint. A ConnectX-7 port in Ethernet link layer exposes the IPv4-mapped RoCEv2 GID at index 3; index 2 is RoCEv1 and the target rejects it. Copy the endpoint to `$RUN_DIRECTORY/target.bin` on the initiator. For an HBM-backed target, follow the [HBM setup](target/README.md#verbs-target-with-hbm).
@@ -80,11 +83,11 @@ The [read](examples/nmz/read.cc) and [write](examples/nmz/write.cc) examples eac
 3. On the initiator, use its local GPU ordinal, HCA name such as `mlx5_0` and GID index. A read saves the block to `$RUN_DIRECTORY/block.bin`. A write fills the page with a deterministic pattern, submits it, and saves the same bytes to `$RUN_DIRECTORY/wrote.bin` for comparison.
 
    ```sh
-   build/nmz/gfx938/d256/read "$RUN_DIRECTORY" "$GPU" "$HCA" "$GID_INDEX" "$BLOCK"
+   build/nmz/"$ARCH"/d256/read "$RUN_DIRECTORY" "$GPU" "$HCA" "$GID_INDEX" "$BLOCK"
    ```
 
    ```sh
-   build/nmz/gfx938/d256/write "$RUN_DIRECTORY" "$GPU" "$HCA" "$GID_INDEX" "$BLOCK"
+   build/nmz/"$ARCH"/d256/write "$RUN_DIRECTORY" "$GPU" "$HCA" "$GID_INDEX" "$BLOCK"
    ```
 
 4. The program creates `$RUN_DIRECTORY/peer.bin` and waits. Copy the file to the SSD host's run directory, connect the target there, then press Enter on the initiator. The program exits after the transfer completes.
@@ -101,7 +104,7 @@ After the initiator exits, run `target/target_ctl stop 0` on the SSD host. Once 
 
 ## Scope
 
-This initiator is the gfx938 port. The Ascend and CUDA backends of the upstream tree are not present; `MFlashKV_MinMax` next to it keeps the original implementations for comparison. The parts that actually diverge on this platform are wave width, the UAR doorbell encoding and the absence of any GPUDirect ordering capability query, and they are handled in [src/nmz](src/nmz). The NVMe wire formats and the target ABI are unchanged: see [ABI](#abi).
+The HCU initiator lives in [src/nmz](src/nmz) and implements wave64 queue operations, the mlx5 UAR doorbell encoding and system-wide memory ordering. Its NVMe wire formats and target ABI are shared with upstream. See [ABI](#abi).
 
 ## ABI
 

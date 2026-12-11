@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <string_view>
 
 namespace mflashkv::nmz::detail {
 // Defined in batch_kernels.hip: reports s_memrealtime ticks per nanosecond so the
@@ -451,7 +452,13 @@ int create_context(const ContextOptions& options, IoContext** out) {
         // directly, which needs a wave-wide ballot per completion round.
         hipDeviceProp_t props{};
         detail::checked(c, hipGetDeviceProperties(&props, options.gpu));
-        detail::require(std::strstr(props.gcnArchName, "gfx938") != nullptr, ENOTSUP);
+        // HIP may append target features (e.g. ":xnack-") to the processor name.
+        const std::string_view arch(props.gcnArchName);
+        if (arch.substr(0, arch.find(':')) != MFLASHKV_GPU_ISA || props.warpSize != 64) {
+            std::fprintf(stderr, "mflashkv: built for %s wave64, device reports %s wave%d\n",
+                         MFLASHKV_GPU_ISA, props.gcnArchName, props.warpSize);
+            throw -ENOTSUP;
+        }
         detail::require(props.canMapHostMemory != 0, ENOTSUP);
 
         int count = 0;
