@@ -3,6 +3,10 @@ ROOT := ../..
 HIP_PATH ?= /opt/dtk
 HIPCC ?= $(HIP_PATH)/bin/hipcc
 ARCH ?= gfx938
+GPU_ISA := $(firstword $(subst :, ,$(ARCH)))
+ifeq ($(filter gfx938 gfx946,$(GPU_ISA)),)
+$(error Unsupported NMZ architecture $(ARCH); expected gfx938 or gfx946)
+endif
 # Largest queue depth a link may use (storage sizing); each link runs at the
 # depth its endpoint reports (256, 512, 1024 or 2048, at most DEPTH).
 DEPTH ?= 2048
@@ -31,7 +35,7 @@ $(BUILD):
 # host.cc is plain host C++: compile it with g++ so a HIP-only header cannot
 # hide a host-side mistake, and so the file stays reviewable as ordinary code.
 $(BUILD)/%.o: %.cc Makefile | $(BUILD)
-	@$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+	@$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DMFLASHKV_GPU_ISA='"$(GPU_ISA)"' -c $< -o $@
 $(BUILD)/%.o: %.hip Makefile | $(BUILD)
 	@$(HIPCC) $(CPPFLAGS) $(HIPFLAGS) -MMD -MP -c $< -o $@
 $(BUILD)/%.o: $(ROOT)/examples/nmz/%.cc Makefile | $(BUILD)
