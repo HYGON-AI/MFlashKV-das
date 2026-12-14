@@ -1,3 +1,7 @@
+// Copyright (c) 2026 MiniMax-AI
+// Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+// SPDX-License-Identifier: MIT
+
 #pragma once
 #if defined(__gfx946__)
 #include "../shaobo/ready_scan.cuh"

@@ -14,13 +14,21 @@ Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 The following paths include substantive Hygon contributions to code adapted
 from the upstream CUDA backend:
 
-  src/hcu/Makefile: HIP/DTK and host verbs build and link rules
-  src/hcu/batch.cuh, src/hcu/batch_kernels.hip: HIP wavefront batch execution
-  src/hcu/host.cc: HIP memory mappings and mlx5 queue-pair setup and ownership
-  src/hcu/link.cuh, src/hcu/queue_dev.hpp: device-driven mlx5 queues and work requests
+  src/nmz/Makefile: HIP/DTK and host verbs build and link rules
+  src/nmz/batch.cuh, src/nmz/batch_kernels.hip: HIP wavefront batch execution
+  src/nmz/host.cc: HIP memory mappings and mlx5 queue-pair setup and ownership
+  src/nmz/link.cuh, src/nmz/queue_dev.hpp: device-driven mlx5 queues and work requests
 
 The device-side mlx5 segment encoding, doorbells and completion polling in
-src/hcu/verbs_dev.hpp are implemented from the mlx5 hardware specification.
+src/nmz/verbs_dev.hpp are implemented from the mlx5 hardware specification.
 
 The upstream paper at docs/MFlashKV-MiniMax.pdf is reproduced verbatim from
 the upstream commit identified above.
+
+NMZ and Shaobo shared library
+
+The shared build rules and HCU implementations described above now reside in
+src/hcu/. The readiness predicate in src/hcu/ready.cuh and the NMZ scan in
+src/nmz/ready_scan.cuh derive from src/cuda/batch.cuh at the upstream commit
+identified above. Hygon added the public alias in include/mflashkv/hcu.hpp
+and the Shaobo wavefront scan in src/shaobo/ready_scan.cuh.

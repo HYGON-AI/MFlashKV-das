@@ -1,3 +1,7 @@
+// Copyright (c) 2026 MiniMax-AI
+// Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+// SPDX-License-Identifier: MIT
+
 #include "host_internal.hpp"
 #include "queue_dev.hpp"
 #include <hip/hip_runtime.h>
